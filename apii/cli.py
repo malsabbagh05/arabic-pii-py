@@ -148,6 +148,7 @@ def redact_dir_cmd(
     vault_path: Optional[Path] = typer.Option(None, "--vault", help="Encrypted vault to write."),
     manifest: Optional[Path] = typer.Option(None, "--manifest", help="JSONL manifest to write."),
     policy: str = typer.Option("strict", help="strict | balanced | audit."),
+    redact_kinds: Optional[str] = typer.Option(None, "--redact-kinds", help="Comma-separated kinds to redact."),
     no_ner: bool = typer.Option(False, "--no-ner", help="Disable NER (regex only)."),
 ) -> None:
     """Redact every matching file into out-dir; merge records into one vault."""
@@ -156,7 +157,7 @@ def redact_dir_cmd(
     summary = anonymize_dir(
         directory, ext, out_dir, secret=sec, tenant=tenant,
         manifest=manifest, vault=vault_path,
-        policy=_build_policy(policy, None),
+        policy=_build_policy(policy, redact_kinds),
         pipeline=default_pipeline(enable_ner=not no_ner),
     )
     typer.secho(
