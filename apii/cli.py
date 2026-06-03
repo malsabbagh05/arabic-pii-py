@@ -277,7 +277,7 @@ def install_claude_hook(
     else:
         typer.echo(f"already installed in {target}")
 
-    typer.echo(f"  secret: {config.secret_file()} (0600)")
+    typer.echo(f"  secret: {config.secret_file()} (owner-only where supported)")
     typer.echo(f"  vault:  {vp}")
     typer.echo("")
     typer.echo("Next:")

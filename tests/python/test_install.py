@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 from typer.testing import CliRunner
 
@@ -10,12 +11,19 @@ from apii import config
 from apii.cli import app
 
 
-def test_managed_secret_is_stable_and_0600(tmp_path, monkeypatch):
+def test_managed_secret_is_stable_and_private_where_supported(tmp_path, monkeypatch):
     monkeypatch.setenv("APII_HOME", str(tmp_path))
+
     s1 = config.load_or_create_secret()
     s2 = config.load_or_create_secret()
+
     assert s1 == s2 and len(s1) >= 32                    # stable across calls
-    assert (tmp_path / "secret").stat().st_mode & 0o777 == 0o600  # owner-only
+
+    secret = tmp_path / "secret"
+    assert secret.exists()
+
+    if os.name != "nt":
+        assert secret.stat().st_mode & 0o777 == 0o600  # owner-only on POSIX
 
 
 def test_secret_resolution_order(tmp_path, monkeypatch):
