@@ -75,6 +75,10 @@ class EvalResult:
 
 
 def _byte_to_char(raw: bytes) -> tuple[str, dict[int, int]]:
+    # Gold offsets are recorded against LF-normalized UTF-8 bytes. On Windows,
+    # core.autocrlf can check fixtures out as CRLF unless .gitattributes prevents
+    # it, so normalize here as a defensive read path too.
+    raw = raw.replace(b"\r\n", b"\n")
     text = raw.decode("utf-8")
     b2c: dict[int, int] = {}
     b = 0
@@ -110,7 +114,7 @@ def evaluate(pipeline: Pipeline, root: Path | None = None) -> EvalResult:
     res = EvalResult()
 
     for gp in sorted((root / "gold").glob("*.jsonl")):
-        rows = [json.loads(ln) for ln in gp.read_text().splitlines() if ln.strip()]
+        rows = [json.loads(ln) for ln in gp.read_text(encoding="utf-8").splitlines() if ln.strip()]
         if not rows:
             continue
         name = rows[0]["file"]
