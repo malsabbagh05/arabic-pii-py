@@ -22,4 +22,4 @@ def default_pipeline(enable_ner: bool = True) -> Pipeline:
 
 
 __all__ = ["Pipeline", "Detection", "EntityKind", "default_pipeline"]
-__version__ = "0.1.0"
+__version__ = "0.1.3"
