@@ -123,6 +123,41 @@ def test_structured_shapes_no_pii_leak(label, body):
     assert not has_residual_pii(forwarded), f"raw PII leaked in {label}"
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_proxy_blocks_residual_pii_before_upstream(monkeypatch, stream):
+    import httpx
+
+    upstream_calls = []
+
+    class FailingAsyncClient:
+        def __init__(self, *args, **kwargs):
+            upstream_calls.append((args, kwargs))
+
+        async def __aenter__(self):  # pragma: no cover - only hit on regression
+            pytest.fail("proxy forwarded upstream before residual PII gate")
+
+        async def __aexit__(self, exc_type, exc, tb):  # pragma: no cover
+            return None
+
+    monkeypatch.setattr(httpx, "AsyncClient", FailingAsyncClient)
+
+    client = TestClient(build_app(secret="k", tenant="t"))
+    body = {
+        "model": "x",
+        "metadata": "raw phone 0501234567",
+        "messages": [{"role": "user", "content": "already safe"}],
+    }
+    if stream:
+        body["stream"] = True
+
+    resp = client.post("/v1/chat/completions", json=body)
+
+    assert resp.status_code == 422
+    assert upstream_calls == []
+    assert resp.json()["error"]["code"] == "residual_pii"
+    assert "0501234567" not in resp.text
+
+
 def test_structured_anonymization_preserves_structure():
     # Targeted, not blind: structural fields (types, roles, names, ids, arg
     # keys) survive — only user-authored text is tokenized.
