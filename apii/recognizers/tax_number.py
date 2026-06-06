@@ -1,9 +1,10 @@
-"""TAX_NUMBER recognizer — three sub-passes for VAT / TRN / Saudi VAT.
+"""TAX_NUMBER recognizer — four sub-passes for VAT / TRN / Saudi VAT.
 
   1. Label-cued 10-20 digit value (VAT / TRN / الرقم الضريبي / …).
-  2. Bare Saudi VAT shape: 15-digit run bookended by `3` — Saudi VAT
+  2. Label-cued Oman VATIN value: `OM` + 10 digits under VAT/VATIN labels.
+  3. Bare Saudi VAT shape: 15-digit run bookended by `3` — Saudi VAT
      numbers always start and end with `3`.
-  3. Bare 15-digit run, only when the surrounding document context
+  4. Bare 15-digit run, only when the surrounding document context
      contains a tax-document trigger. The `all_same_char` guard rejects
      `111111111111111` / placeholder runs.
 """
@@ -23,6 +24,14 @@ TAX_NUMBER_RE = regex.compile(
     r"|القيمة\s+المضافة|VAT|TRN|tax\s*(?:id|number|no)|vat\s*(?:id|number|no)"
     r"|taxpayer(?:\s*(?:id|no|number))?|tax\s+registration)"
     r"\s*[:#\-/]?\s*(?P<v>[0-9٠-٩۰-۹]{10,20})",
+    regex.IGNORECASE,
+)
+
+OMAN_VATIN_RE = regex.compile(
+    r"(?:\bVATIN\b|\bVAT\s+(?:registration\s+)?(?:number|no|id)\b"
+    r"|\btax\s+registration\s+number\b)"
+    r"(?:\s+is)?(?:\s*(?:\(\s*VATIN\s*\)|\bVATIN\b))?"
+    r"\s*[:#\-/]?\s*(?P<v>OM[0-9]{10})\b",
     regex.IGNORECASE,
 )
 
@@ -77,6 +86,13 @@ class TaxNumberRecognizer:
             EntityKind.TAX_NUMBER,
             0.93,
             "regex.gcc.tax_number_context",
+        )
+        yield from context_capture(
+            OMAN_VATIN_RE,
+            text,
+            EntityKind.TAX_NUMBER,
+            0.92,
+            "regex.oman_vatin_context",
         )
         for m in SAUDI_VAT_BARE_RE.finditer(text):
             yield Detection(
