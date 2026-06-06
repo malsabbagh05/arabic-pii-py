@@ -247,6 +247,26 @@ def test_tax_bare_15_all_same_char_placeholder_rejected():
     assert "regex.tax_context_bare_15" not in sources
 
 
+@pytest.mark.parametrize("text,expected", [
+    ("VATIN: OM1100005523", "OM1100005523"),
+    ("VAT Registration Number (VATIN): OM1100018164", "OM1100018164"),
+    ("VAT number is (VATIN) OM1100005224", "OM1100005224"),
+    ("VAT Number OM1100012379", "OM1100012379"),
+])
+def test_tax_oman_vatin_label_cued(text, expected):
+    dets = list(TAX_NUMBER.find(text))
+    assert any(
+        d.text == expected
+        and d.kind is EntityKind.TAX_NUMBER
+        and d.source == "regex.oman_vatin_context"
+        for d in dets
+    )
+
+
+def test_tax_oman_vatin_requires_tax_label():
+    assert list(TAX_NUMBER.find("Reference OM1100005523")) == []
+
+
 @synth_required
 def test_tax_corpus_baseline():
     # Baseline: TP=22, FP=0, FN=0 (precision 1.0, recall 1.0).
