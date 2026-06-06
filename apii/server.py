@@ -30,11 +30,13 @@ build_app; stringized annotations would not resolve against module
 globals and FastAPI would misread the request param as a query field.
 """
 
+import json
 import os
 from typing import Any, Optional
 
 from apii import default_pipeline
 from apii.anonymizer import Anonymizer
+from apii.leak_gate import has_residual_pii
 from apii.policy import AnonymizationMode, AnonymizationPolicy
 from apii.streaming import StreamDeanonymizer
 
@@ -47,6 +49,21 @@ _OPENAI_BASE = os.environ.get("APII_OPENAI_BASE", "https://api.openai.com")
 # `content-encoding: gzip` from the client would mislabel it and corrupt it.
 _STRIP_HEADERS = {"host", "content-length", "accept-encoding", "content-encoding",
                   "connection", "x-apii-session"}
+
+
+def _has_residual_pii_in_body(body: Any) -> bool:
+    """Check the anonymized outbound request body before upstream egress."""
+    outbound = json.dumps(body, ensure_ascii=False)
+    return has_residual_pii(outbound)
+
+
+def _residual_pii_error_body() -> dict[str, dict[str, str]]:
+    return {
+        "error": {
+            "code": "residual_pii",
+            "message": "Request blocked by local residual PII gate.",
+        }
+    }
 
 
 # ── request-body anonymization ──
@@ -226,6 +243,8 @@ def build_app(secret: Optional[str] = None, tenant: str = "default"):
         a = _anon(session)
         body = await req.json()
         anon_body = anonymize_request_body(body, a)
+        if _has_residual_pii_in_body(anon_body):
+            return JSONResponse(_residual_pii_error_body(), status_code=422)
         stream = bool(body.get("stream"))
         fwd_headers = {k: v for k, v in req.headers.items() if k.lower() not in _STRIP_HEADERS}
         url = base.rstrip("/") + path
