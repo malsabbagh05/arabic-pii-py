@@ -38,6 +38,23 @@ GCC_PHONE_RE = regex.compile(
 )
 
 _GCC_PREFIXES = ("966", "971", "974", "965", "973", "968")
+_DIGIT = r"[0-9٠-٩۰-۹]"
+_LOCAL_CONTEXT_CHARS = 56
+
+_LOCAL_PHONE_LABEL_RE = regex.compile(
+    r"""(?ix)
+    (?:
+        \b(?:tel(?:ephone)?|phone(?:\s+number)?|fax(?:\s+number)?|call\s+center)\b
+        | الهاتف | هاتف | تلفون | تليفون | جوال | فاكس | الفاكس
+        | رقم\s+(?:الهاتف|الجوال|المحول|التحويلة)
+        | مركز\s+الاتصال
+    )
+    """
+)
+
+_LOCAL_PHONE_VALUE_RE = regex.compile(
+    rf"\(?{_DIGIT}{{2,4}}\)?(?:[\s\-\u2010-\u2015\u2212]?{_DIGIT}){{5,8}}"
+)
 
 
 def _plausible_gcc_phone(raw: str, digits: str) -> bool:
@@ -79,17 +96,48 @@ def _boundaries_are_safe(text: str, start: int, end: int) -> bool:
     before = text[start - 1] if start > 0 else ""
     after = text[end] if end < len(text) else ""
 
-    def _is_digit(ch: str) -> bool:
-        if not ch:
-            return False
-        cp = ord(ch)
-        return (
-            0x30 <= cp <= 0x39
-            or 0x0660 <= cp <= 0x0669
-            or 0x06F0 <= cp <= 0x06F9
-        )
+    return not _is_digit_char(before) and not _is_digit_char(after)
 
-    return not _is_digit(before) and not _is_digit(after)
+
+def _is_digit_char(ch: str) -> bool:
+    if not ch:
+        return False
+    cp = ord(ch)
+    return (
+        0x30 <= cp <= 0x39
+        or 0x0660 <= cp <= 0x0669
+        or 0x06F0 <= cp <= 0x06F9
+    )
+
+
+def _plausible_context_local_phone(raw: str, digits: str) -> bool:
+    if not (8 <= len(digits) <= 10):
+        return False
+    if "." in raw or "+" in raw or digits.startswith("00"):
+        return False
+    # Saudi 05X mobiles are already handled by the broad mobile path.
+    if digits.startswith("05") or (len(digits) == 9 and digits.startswith("5")):
+        return False
+    # Dates such as 2024-01-01 can appear near "phone number" form text.
+    if regex.fullmatch(r"\d{4}[\-/]\d{2}[\-/]\d{2}", normalize_digits(raw)):
+        return False
+    return len(set(digits)) > 1
+
+
+def _local_context_boundaries_are_safe(text: str, start: int, end: int) -> bool:
+    if not _boundaries_are_safe(text, start, end):
+        return False
+
+    i = start - 1
+    while i >= 0 and text[i] in " \t\r\n-–—:؛،,":
+        i -= 1
+    if i >= 0 and (_is_digit_char(text[i]) or text[i] == "+"):
+        return False
+
+    j = end
+    while j < len(text) and text[j] in " \t\r\n-–—":
+        j += 1
+    return j >= len(text) or not _is_digit_char(text[j])
 
 
 class PhoneRecognizer:
@@ -99,6 +147,7 @@ class PhoneRecognizer:
     requires_witness = False
 
     def find(self, text: str) -> Iterator[Detection]:
+        seen: set[tuple[int, int]] = set()
         for m in GCC_PHONE_RE.finditer(text):
             raw = m.group()
             normalized = normalize_digits(raw)
@@ -107,6 +156,7 @@ class PhoneRecognizer:
                 continue
             if not _boundaries_are_safe(text, m.start(), m.end()):
                 continue
+            seen.add((m.start(), m.end()))
             yield Detection(
                 start=m.start(),
                 end=m.end(),
@@ -115,3 +165,28 @@ class PhoneRecognizer:
                 confidence=0.93,
                 source="regex.gcc.phone",
             )
+
+        for label in _LOCAL_PHONE_LABEL_RE.finditer(text):
+            window_start = label.end()
+            window = text[window_start: window_start + _LOCAL_CONTEXT_CHARS]
+            for m in _LOCAL_PHONE_VALUE_RE.finditer(window):
+                start = window_start + m.start()
+                end = window_start + m.end()
+                if (start, end) in seen:
+                    continue
+                raw = text[start:end]
+                normalized = normalize_digits(raw)
+                digits = digits_only(raw)
+                if not _plausible_context_local_phone(normalized, digits):
+                    continue
+                if not _local_context_boundaries_are_safe(text, start, end):
+                    continue
+                seen.add((start, end))
+                yield Detection(
+                    start=start,
+                    end=end,
+                    kind=EntityKind.PHONE,
+                    text=raw,
+                    confidence=0.91,
+                    source="regex.gcc.phone_context",
+                )
