@@ -208,6 +208,25 @@ def test_phone_parenthesized_country_and_area_codes():
     )
 
 
+@pytest.mark.parametrize("text,expected", [
+    ("Tel: 24145989", ["24145989"]),
+    ("Phone Number: 0114670375", ["0114670375"]),
+    ("Fax: (013) 8602400", ["(013) 8602400"]),
+    ("Call Center: 80077997", ["80077997"]),
+    ("رقم المحول: 24141819", ["24141819"]),
+    ("Phone: 0114670375 to 0114677581", ["0114670375", "0114677581"]),
+])
+def test_phone_context_cued_local_landlines(text, expected):
+    dets = [d for d in PHONE.find(text) if d.source == "regex.gcc.phone_context"]
+    assert [d.text for d in dets] == expected
+    assert all(d.kind is EntityKind.PHONE for d in dets)
+
+
+def test_phone_context_cued_local_landlines_do_not_match_bare_numbers():
+    assert list(PHONE.find("Order 24145989 shipped")) == []
+    assert list(PHONE.find("invoice 0114670375 due")) == []
+
+
 @synth_required
 def test_cr_corpus_baseline():
     # Baseline: TP=27, FP=5, FN=3 — the `regex` library's stricter
